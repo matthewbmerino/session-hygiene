@@ -53,7 +53,7 @@ _RULE_SPECS: tuple[tuple[str, re.Pattern[str], str, int], ...] = (
     (
         "filler_opener",
         re.compile(
-            r"\b(great question|certainly!|i'?d be happy to|in today'?s (fast-paced|rapidly evolving|ever-changing) (world|landscape|environment))\b",
+            r"\b(?:great question|i'?d be happy to|in today'?s (?:fast-paced|rapidly evolving|ever-changing) (?:world|landscape|environment))\b|\bcertainly!",
             re.IGNORECASE,
         ),
         "Delete the throat-clearing opener and lead directly with the point.",
@@ -62,7 +62,7 @@ _RULE_SPECS: tuple[tuple[str, re.Pattern[str], str, int], ...] = (
     (
         "ai_cliche",
         re.compile(
-            r"\b(delve|tapestry|testament|pivotal|underscore[sd]?|multifaceted|realm|foster(?:ing|s|ed)?|beacon|intricate|interplay|embark|game-?changer|paradigm shift|seamlessly|holistic approach)\b",
+            r"\b(?:delv(?:e[sd]?|ing)|tapestry|testament|pivotal|underscor(?:e[sd]?|ing)\s+(?:the\s+)?(?:importance|significance|need|value|role|fact)|multifaceted|in the realm of|foster(?:ing|s|ed)?|beacon of|intricate|interplay|embark(?:ing|s|ed)?|game-?changer|paradigm shift|seamlessly|holistic approach)\b",
             re.IGNORECASE,
         ),
         "Swap inflated vocabulary for a plain verb, noun, or concrete metric.",
@@ -80,7 +80,7 @@ _RULE_SPECS: tuple[tuple[str, re.Pattern[str], str, int], ...] = (
     (
         "empty_hedge",
         re.compile(
-            r"\b(it is (important|worth) (to note|noting|mentioning) that|needless to say)\b",
+            r"\b(?:it(?:'s|\s+is) (?:important|worth) (?:to note|noting|mentioning) that|needless to say)\b",
             re.IGNORECASE,
         ),
         "Drop the lead-in phrase and keep the actual claim.",
@@ -89,7 +89,7 @@ _RULE_SPECS: tuple[tuple[str, re.Pattern[str], str, int], ...] = (
     (
         "sycophantic_closer",
         re.compile(
-            r"\b(i hope this helps|hope this helps|let me know if you'?d like me to (dive deeper|explore)|feel free to reach out if you have any (further )?questions)\b",
+            r"\b(?:i hope this helps|hope this helps|let me know if you'?d like me to (?:dive deeper|explore)|feel free to reach out if you have any (?:further )?questions)\b",
             re.IGNORECASE,
         ),
         "End cleanly on the final point or concrete next step.",
@@ -97,23 +97,69 @@ _RULE_SPECS: tuple[tuple[str, re.Pattern[str], str, int], ...] = (
     ),
 )
 
+ALL_RULES: frozenset[str] = frozenset(
+    [spec[0] for spec in _RULE_SPECS] + ["em_dash_overuse", "monotonous_rhythm"]
+)
+
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 _WORD_RE = re.compile(r"\b[\w'-]+\b")
 _INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
 _EM_DASH_RE = re.compile(r"—|\s--\s")
+_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+_INLINE_IGNORE_RE = re.compile(
+    r"(?:<!--\s*slop-check:\s*ignore\s*-->|#\s*slop-check:\s*ignore\b[^\n]*)",
+    re.IGNORECASE,
+)
 
 
 def _strip_code_blocks(text: str) -> str:
     """Ignore fenced code blocks and inline code spans so flags/identifiers are not flagged."""
     out_lines: list[str] = []
-    in_fence = False
+    fence_char: str | None = None
+    fence_len = 0
     for line in text.splitlines():
-        if line.strip().startswith("```"):
-            in_fence = not in_fence
-            out_lines.append("")
-            continue
-        out_lines.append("" if in_fence else _INLINE_CODE_RE.sub("", line))
+        fence_match = _FENCE_RE.match(line)
+        if fence_match:
+            marker = fence_match.group(1)
+            if fence_char is None:
+                fence_char = marker[0]
+                fence_len = len(marker)
+                out_lines.append("")
+                continue
+            if marker[0] == fence_char and len(marker) >= fence_len and not line.strip()[len(marker):].strip():
+                fence_char = None
+                fence_len = 0
+                out_lines.append("")
+                continue
+        out_lines.append("" if fence_char is not None else _INLINE_CODE_RE.sub("", line))
     return "\n".join(out_lines)
+
+
+def _compile_ignore_term_patterns(ignore_terms: Sequence[str]) -> tuple[re.Pattern[str], ...]:
+    patterns: list[re.Pattern[str]] = []
+    for raw_term in ignore_terms:
+        cleaned = raw_term.strip()
+        if not cleaned:
+            continue
+        left = r"\b" if cleaned[0].isalnum() else r"(?<!\w)"
+        if cleaned[-1].isalnum():
+            if cleaned.lower().endswith("e") and len(cleaned) >= 4:
+                body = (
+                    f"(?:{re.escape(cleaned)}(?:s|d)?"
+                    f"|{re.escape(cleaned[:-1])}(?:es|ed|ing))"
+                )
+            else:
+                body = f"{re.escape(cleaned)}(?:s|es|d|ed|ing)?"
+            right = r"\b"
+        else:
+            body = re.escape(cleaned)
+            right = r"(?!\w)"
+        patterns.append(re.compile(f"{left}{body}{right}", re.IGNORECASE))
+    return tuple(patterns)
+
+
+def _is_term_ignored(matched: str, term_patterns: Sequence[re.Pattern[str]]) -> bool:
+    return any(pattern.search(matched) for pattern in term_patterns)
 
 
 def _sentence_lengths(prose: str) -> list[int]:
@@ -133,33 +179,59 @@ def _sentence_lengths(prose: str) -> list[int]:
     return lengths
 
 
-def analyze_text(raw_text: str) -> SlopReport:
+def analyze_text(
+    raw_text: str,
+    ignore_rules: Sequence[str] = (),
+    ignore_terms: Sequence[str] = (),
+) -> SlopReport:
     """Analyze prose for AI tells, filler, em-dash overuse, and rhythm monotony."""
-    prose = _strip_code_blocks(raw_text)
+    cleaned_input = raw_text.lstrip("\ufeff")
+    ignored_rules = {rule.strip().lower() for rule in ignore_rules if rule.strip()}
+    term_patterns = _compile_ignore_term_patterns(ignore_terms)
+
+    raw_prose = _strip_code_blocks(cleaned_input)
+    prose_lines: list[str] = []
+    suppressed_lines: set[int] = set()
+    for line_no, line in enumerate(raw_prose.splitlines(), start=1):
+        if _INLINE_IGNORE_RE.search(line):
+            suppressed_lines.add(line_no)
+            prose_lines.append(_INLINE_IGNORE_RE.sub("", line))
+        else:
+            prose_lines.append(line)
+
+    prose = "\n".join(prose_lines)
     words = _WORD_RE.findall(prose)
     word_count = len(words)
 
     findings: list[SlopFinding] = []
     penalty = 0
 
-    for line_no, line in enumerate(prose.splitlines(), start=1):
-        if not line.strip():
+    for line_no, line in enumerate(prose_lines, start=1):
+        if not line.strip() or line_no in suppressed_lines:
             continue
         for category, pattern, suggestion, weight in _RULE_SPECS:
+            if category in ignored_rules:
+                continue
             for match in pattern.finditer(line):
+                matched = match.group(0)
+                if _is_term_ignored(matched, term_patterns):
+                    continue
                 findings.append(
                     SlopFinding(
                         category=category,
                         line=line_no,
-                        matched=match.group(0),
+                        matched=matched,
                         suggestion=suggestion,
                     )
                 )
                 penalty += weight
 
-    em_dash_count = len(_EM_DASH_RE.findall(prose))
+    non_suppressed_prose = "\n".join(
+        line for idx, line in enumerate(prose_lines, start=1) if idx not in suppressed_lines
+    )
+    em_dash_count = len(_EM_DASH_RE.findall(non_suppressed_prose))
     em_dash_rate = round((em_dash_count / word_count) * 100, 2) if word_count > 0 else 0.0
-    if word_count >= 60 and em_dash_rate > 1.8:
+    if "em_dash_overuse" not in ignored_rules and word_count >= 60 and em_dash_rate > 1.8:
         penalty += 10
         findings.append(
             SlopFinding(
@@ -176,7 +248,7 @@ def analyze_text(raw_text: str) -> SlopReport:
         mean_len = statistics.mean(sent_lengths)
         if mean_len > 0:
             cv = round(statistics.pstdev(sent_lengths) / mean_len, 3)
-            if cv < 0.18:
+            if "monotonous_rhythm" not in ignored_rules and cv < 0.18:
                 penalty += 8
                 findings.append(
                     SlopFinding(
@@ -221,6 +293,20 @@ def format_report(report: SlopReport) -> str:
     return "\n".join(lines)
 
 
+def _read_input(source: str) -> tuple[str | None, int]:
+    if source == "-":
+        return sys.stdin.read(), 0
+    path = Path(source)
+    if not path.is_file():
+        print(f"Error: file not found: {path}", file=sys.stderr)
+        return None, 2
+    try:
+        return path.read_text(encoding="utf-8-sig", errors="replace"), 0
+    except OSError as exc:
+        print(f"Error: could not read {path}: {exc}", file=sys.stderr)
+        return None, 2
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="slop_check.py",
@@ -231,6 +317,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Path to a Markdown or text file, or '-' for stdin.",
     )
     parser.add_argument(
+        "--ignore-rule",
+        action="append",
+        default=[],
+        choices=sorted(ALL_RULES),
+        help="Rule category to skip (repeatable, e.g. --ignore-rule em_dash_overuse).",
+    )
+    parser.add_argument(
+        "--ignore-term",
+        action="append",
+        default=[],
+        help="Domain term to ignore when matched (repeatable, e.g. --ignore-term tapestry).",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         dest="as_json",
@@ -238,16 +337,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if args.source == "-":
-        raw_text = sys.stdin.read()
-    else:
-        path = Path(args.source)
-        if not path.is_file():
-            print(f"Error: file not found: {path}", file=sys.stderr)
-            return 2
-        raw_text = path.read_text(encoding="utf-8")
+    raw_text, rc = _read_input(args.source)
+    if raw_text is None:
+        return rc
 
-    report = analyze_text(raw_text)
+    report = analyze_text(
+        raw_text,
+        ignore_rules=args.ignore_rule,
+        ignore_terms=args.ignore_term,
+    )
     if args.as_json:
         print(json.dumps(report.to_dict(), indent=2))
     else:

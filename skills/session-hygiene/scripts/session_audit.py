@@ -69,8 +69,8 @@ _CORRECTION_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"\bnot\s+what\s+i\s+(asked|meant|wanted)\b",
         r"\bstill\s+(wrong|broken|failing|not\s+working)\b",
         r"\byou\s+(forgot|missed|ignored)\b",
-        r"\btry\s+again\b",
-        r"\bstart\s+over\b",
+        r"(?:^|[.!?]\s+)(?:please\s+)?try\s+again\b(?![\s,]+later\b)",
+        r"\b(?:let'?s|please)\s+start\s+over\b|(?:^|[.!?]\s+)start\s+over(?:\s*[,.!?]|$)",
         r"\bgoing\s+in\s+circles\b",
         r"\bthat'?s\s+still\s+not\b",
     )
@@ -79,11 +79,12 @@ _CORRECTION_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
 _TOPIC_SHIFT_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
-        r"\b(unrelated|different\s+topic|new\s+topic|new\s+task)\b",
+        r"(?:^|[.!?]\s+)unrelated(?:\s+(?:question|topic|note|request|task))?\s*[:,]|\bon\s+an?\s+unrelated\s+(?:note|topic)\b|\bunrelated\s+(?:question|topic)\b",
+        r"(?:^|[.!?]\s+)new\s+(?:topic|task)\s*[:,-]|\b(?:start(?:ing)?|move|moving|switch(?:ing)?)\s+(?:to\s+)?a\s+(?:different|new)\s+(?:topic|task)\b|\b(?:different|new)\s+topic\b",
         r"\bswitch(ing)?\s+(gears|topics|tasks)\b",
-        r"\b(changing|change)\s+(the\s+)?subject\b",
+        r"\b(?:changing|change)\s+(?:the\s+)?subject\b(?!\s+(?:line|header|field|of\s+(?:this|the)\s+(?:email|message|draft)))",
         r"\bon\s+another\s+note\b",
-        r"\bcompletely\s+separate\b",
+        r"\bcompletely\s+separate\s+(?:topic|question|task|subject|request)\b",
         r"\bforget\s+that[,.]?\s+(now|let'?s)\b",
     )
 )
@@ -95,7 +96,7 @@ _REUSABLE_RULE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"\balways\s+(use|write|format|keep|include|avoid)\b",
         r"\bnever\s+(use|write|include|send|assume)\b",
         r"\bremember\s+(that|to)\b",
-        r"\bevery\s+time\s+(i|we|you)\b",
+        r"\bevery\s+time\s+you\s+(?:write|reply|respond|answer|format|generate|draft|output|create|review|summarize)\b",
         r"\bour\s+(team|company|brand|house)\s+(style|tone|format|standard)\b",
     )
 )
@@ -210,23 +211,24 @@ def _normalize_role(raw_role: str) -> str:
     return lowered or "unknown"
 
 
-def _extract_content_text(value: Any) -> str:
+def _extract_content_text(value: Any, _depth: int = 0) -> str:
+    if _depth > 6 or value is None:
+        return ""
     if isinstance(value, str):
         return value
     if isinstance(value, list):
-        parts: list[str] = []
-        for item in value:
-            if isinstance(item, str):
-                parts.append(item)
-            elif isinstance(item, dict):
-                text = item.get("text") or item.get("content")
-                if isinstance(text, str):
-                    parts.append(text)
+        parts = [
+            extracted
+            for item in value
+            if (extracted := _extract_content_text(item, _depth + 1))
+        ]
         return "\n".join(parts)
     if isinstance(value, dict):
-        text = value.get("text") or value.get("content")
-        if isinstance(text, str):
-            return text
+        for key in ("text", "content", "value", "parts"):
+            if key in value and value[key] is not None:
+                extracted = _extract_content_text(value[key], _depth + 1)
+                if extracted:
+                    return extracted
     return ""
 
 
@@ -236,14 +238,20 @@ def _message_from_record(record: Any) -> Message | None:
     if "message" in record and isinstance(record["message"], dict):
         record = record["message"]
     role = record.get("role") or record.get("sender") or record.get("author")
-    content = _extract_content_text(record.get("content") or record.get("text") or "")
+    raw_content = record.get("content")
+    if raw_content is None:
+        raw_content = record.get("text")
+    if raw_content is None:
+        raw_content = record.get("parts")
+    content = _extract_content_text(raw_content)
     if not content.strip():
         return None
-    return Message(role=_normalize_role(str(role or "unknown")), content=content.strip())
+    role_str = role if isinstance(role, str) else "unknown"
+    return Message(role=_normalize_role(role_str), content=content.strip())
 
 
 def _try_parse_json(raw_text: str) -> list[Message] | None:
-    stripped = raw_text.strip()
+    stripped = raw_text.lstrip("\ufeff").strip()
     if not stripped:
         return []
     if stripped.startswith("[") or stripped.startswith("{"):
@@ -253,33 +261,45 @@ def _try_parse_json(raw_text: str) -> list[Message] | None:
             parsed = None
         if isinstance(parsed, list):
             messages = [m for item in parsed if (m := _message_from_record(item)) is not None]
-            if messages:
+            if messages or len(parsed) == 0:
                 return messages
         elif isinstance(parsed, dict):
-            nested = parsed.get("messages") or parsed.get("conversation") or parsed.get("items")
+            nested = next(
+                (
+                    parsed[key]
+                    for key in ("messages", "conversation", "items")
+                    if isinstance(parsed.get(key), list)
+                ),
+                None,
+            )
             if isinstance(nested, list):
                 messages = [m for item in nested if (m := _message_from_record(item)) is not None]
-                if messages:
+                if messages or len(nested) == 0:
                     return messages
             single = _message_from_record(parsed)
             if single is not None:
                 return [single]
 
-    # Try JSONL line-by-line
+    # Try JSONL line-by-line (ignoring malformed/truncated lines)
     jsonl_messages: list[Message] = []
-    valid_json_lines = 0
+    valid_json_dicts = 0
     non_empty_lines = [line for line in stripped.splitlines() if line.strip()]
     for line in non_empty_lines:
         try:
             obj = json.loads(line)
         except json.JSONDecodeError:
             continue
-        valid_json_lines += 1
+        if not isinstance(obj, dict):
+            continue
+        valid_json_dicts += 1
         msg = _message_from_record(obj)
         if msg is not None:
             jsonl_messages.append(msg)
 
-    if valid_json_lines > 0 and valid_json_lines >= len(non_empty_lines) * 0.5:
+    if valid_json_dicts > 0 and (
+        valid_json_dicts >= len(non_empty_lines) * 0.5
+        or (len(jsonl_messages) > 0 and valid_json_dicts >= 2)
+    ):
         return jsonl_messages
     return None
 
@@ -313,10 +333,11 @@ def _parse_markdown_or_text(raw_text: str) -> list[Message]:
 
 def parse_transcript(raw_text: str) -> list[Message]:
     """Parse JSON, JSONL, Markdown chat logs, or plain text into Messages."""
-    parsed_json = _try_parse_json(raw_text)
+    cleaned = raw_text.lstrip("\ufeff")
+    parsed_json = _try_parse_json(cleaned)
     if parsed_json is not None:
         return parsed_json
-    return _parse_markdown_or_text(raw_text)
+    return _parse_markdown_or_text(cleaned)
 
 
 def _content_keywords(texts: Sequence[str]) -> set[str]:
@@ -391,10 +412,14 @@ def evaluate_session(
 
     if metrics.estimated_tokens >= thresholds.red_tokens:
         penalties += 40
-        reasons.append("Heavy text volume (~32k+ estimated tokens) increases drift and usage.")
+        reasons.append(
+            f"Heavy text volume (~{metrics.estimated_tokens:,} estimated tokens) increases drift and usage."
+        )
     elif metrics.estimated_tokens >= thresholds.yellow_tokens:
         penalties += 25
-        reasons.append("Noticeable text volume (~12k+ estimated tokens) building up.")
+        reasons.append(
+            f"Noticeable text volume (~{metrics.estimated_tokens:,} estimated tokens) building up."
+        )
 
     if metrics.explicit_topic_shifts > 0:
         penalties += 40
@@ -435,7 +460,10 @@ def evaluate_session(
         primary_action = ActionKind.KEEP_GOING
 
     if not reasons:
-        reasons.append("Desk looks tidy: focused topic, low clutter, and smooth momentum.")
+        if metrics.turn_count == 0:
+            reasons.append("No messages found in transcript; nothing to clean up.")
+        else:
+            reasons.append("Desk looks tidy: focused topic, low clutter, and smooth momentum.")
 
     save_rules_first = (
         metrics.reusable_rule_signals > 0 and primary_action == ActionKind.START_FRESH
@@ -504,7 +532,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not path.is_file():
             print(f"Error: file not found: {path}", file=sys.stderr)
             return 2
-        raw_text = path.read_text(encoding="utf-8")
+        try:
+            raw_text = path.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError as exc:
+            print(f"Error: could not read {path}: {exc}", file=sys.stderr)
+            return 2
 
     messages = parse_transcript(raw_text)
     metrics = extract_metrics(messages)

@@ -93,6 +93,205 @@ class TestDiffHygiene(unittest.TestCase):
             payload = json.loads(buf.getvalue())
             self.assertFalse(payload["passed"])
 
+    def test_multiline_silent_exception_swallow_and_non_swallows(self) -> None:
+        swallow_diff = (
+            "--- a/worker.py\n"
+            "+++ b/worker.py\n"
+            "@@ -1,1 +1,14 @@\n"
+            "+def run():\n"
+            "+    try:\n"
+            "+        work()\n"
+            "+    except Exception:\n"
+            "+        pass\n"
+            "+    try:\n"
+            "+        work2()\n"
+            "+    except Exception as exc:\n"
+            "+        # ignore for now\n"
+            "+        ...\n"
+            "+    try:\n"
+            "+        work3()\n"
+            "+    except Exception as err: pass\n"
+        )
+        report = dh.analyze_diff(swallow_diff)
+        swallows = [f for f in report.findings if f.category == "silent_exception_swallow"]
+        self.assertEqual(len(swallows), 3)
+
+        safe_diff = (
+            "--- a/safe.py\n"
+            "+++ b/safe.py\n"
+            "@@ -1,1 +1,15 @@\n"
+            "+def run():\n"
+            "+    try:\n"
+            "+        parse()\n"
+            "+    except ValueError:\n"
+            "+        log_error()\n"
+            "+        pass\n"
+            "+    try:\n"
+            "+        call()\n"
+            "+    except Exception as exc:\n"
+            "+        logger.error(exc)\n"
+            "+        raise\n"
+            "+    try:\n"
+            "+        lookup()\n"
+            "+    except KeyError:\n"
+            "+        pass\n"
+        )
+        safe_report = dh.analyze_diff(safe_diff)
+        self.assertEqual(safe_report.findings, ())
+
+    def test_debug_leftover_ignores_comments_and_strings_but_catches_real_calls(self) -> None:
+        diff = (
+            "--- a/service.py\n"
+            "+++ b/service.py\n"
+            "@@ -1,1 +1,9 @@\n"
+            "+# Avoid breakpoint() and pdb.set_trace() in production\n"
+            "+// Do not commit console.log() or debugger;\n"
+            '+\"\"\"Never leave breakpoint() in handlers.\"\"\"\n'
+            '+msg = "strip console.log( calls before merge"\n'
+            "+# TODO: remove old console.log() helper\n"
+            '+console.log("actual debug output")\n'
+            "+debugger\n"
+        )
+        report = dh.analyze_diff(diff)
+        debug_lines = [f.line for f in report.findings if f.category == "debug_leftover"]
+        todo_lines = [f.line for f in report.findings if f.category == "unresolved_marker"]
+        self.assertEqual(debug_lines, [6, 7])
+        self.assertEqual(todo_lines, [5])
+
+    def test_inline_suppression_silences_warnings_but_never_secrets(self) -> None:
+        fake_key = "AKIA" + "0123456789ABCDEF"
+        diff = (
+            "--- a/app.py\n"
+            "+++ b/app.py\n"
+            "@@ -1,1 +1,8 @@\n"
+            "+breakpoint()  # diff-hygiene: ignore\n"
+            "+console.log('ok')  // diff-hygiene: ignore\n"
+            "+# TODO: tracked in JIRA-123  # diff-hygiene: ignore\n"
+            "+try:\n"
+            "+    run()\n"
+            "+except Exception:  # diff-hygiene: ignore\n"
+            "+    pass\n"
+            f"+API_KEY = '{fake_key}'  # diff-hygiene: ignore\n"
+        )
+        report = dh.analyze_diff(diff)
+        self.assertFalse(report.passed)
+        self.assertEqual([f.category for f in report.findings], ["possible_secret"])
+
+    def test_cli_ignore_rule_and_threshold_flags(self) -> None:
+        diff = (
+            "--- a/f1.py\n+++ b/f1.py\n@@ -1,0 +1,2 @@\n+# TODO: finish\n+a = 1\n"
+            "--- a/f2.py\n+++ b/f2.py\n@@ -1,0 +1,2 @@\n+b = 2\n+c = 3\n"
+            "--- a/f3.py\n+++ b/f3.py\n@@ -1,0 +1,2 @@\n+d = 4\n+e = 5\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            diff_file = Path(tmp) / "multi.diff"
+            diff_file.write_text(diff, encoding="utf-8")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = dh.main(
+                    [
+                        str(diff_file),
+                        "--ignore-rule",
+                        "unresolved_marker",
+                        "--max-added-lines",
+                        "4",
+                        "--max-files",
+                        "2",
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            categories = {f["category"] for f in payload["findings"]}
+            self.assertNotIn("unresolved_marker", categories)
+            self.assertIn("oversized_diff", categories)
+            self.assertIn("wide_blast_radius", categories)
+
+    def test_deleted_files_and_binary_diffs_counted_and_protected(self) -> None:
+        diff = (
+            "diff --git a/migrations/0001_init.sql b/migrations/0001_init.sql\n"
+            "deleted file mode 100644\n"
+            "--- a/migrations/0001_init.sql\n"
+            "+++ /dev/null\n"
+            "@@ -1,2 +0,0 @@\n"
+            "-CREATE TABLE users (id INT);\n"
+            "diff --git a/assets/logo.png b/assets/logo.png\n"
+            "Binary files a/assets/logo.png and b/assets/logo.png differ\n"
+            "diff --git a/secrets/cert.pem b/secrets/cert.pem\n"
+            "Binary files a/secrets/cert.pem and /dev/null differ\n"
+        )
+        report = dh.analyze_diff(
+            diff,
+            protected_patterns=["migrations/*", "assets/*", "secrets/*"],
+        )
+        self.assertFalse(report.passed)
+        self.assertEqual(report.files_changed, 3)
+        self.assertEqual(report.lines_removed, 1)
+        protected_files = {
+            f.file for f in report.findings if f.category == "protected_file"
+        }
+        self.assertEqual(
+            protected_files,
+            {"migrations/0001_init.sql", "assets/logo.png", "secrets/cert.pem"},
+        )
+
+    def test_edge_cases_empty_crlf_bom_triple_plus_and_non_utf8(self) -> None:
+        empty_report = dh.analyze_diff("")
+        self.assertTrue(empty_report.passed)
+        self.assertEqual(empty_report.files_changed, 0)
+        self.assertEqual(empty_report.lines_added, 0)
+
+        crlf_diff = (
+            "\ufeff--- a/counter.js\r\n"
+            "+++ b/counter.js\r\n"
+            "@@ -1,1 +1,4 @@\r\n"
+            "----\r\n"
+            "+++count;\r\n"
+            "+except Exception:\r\n"
+            "+    pass\r\n"
+        )
+        crlf_report = dh.analyze_diff(crlf_diff)
+        self.assertEqual(crlf_report.files_changed, 1)
+        self.assertEqual(crlf_report.lines_added, 3)
+        self.assertEqual(crlf_report.lines_removed, 1)
+        self.assertIn(
+            "silent_exception_swallow",
+            {f.category for f in crlf_report.findings},
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_diff = Path(tmp) / "raw.diff"
+            raw_diff.write_bytes(
+                b"--- a/notes.txt\n+++ b/notes.txt\n@@ -1,0 +1,1 @@\n+hello \xff\xfe world\n"
+            )
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = dh.main([str(raw_diff), "--json"])
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["lines_added"], 1)
+
+    def test_trailing_whitespace_pass_and_hunk_content_starting_with_triple_dashes(self) -> None:
+        diff = (
+            "--- a/query.py\n"
+            "+++ b/query.py\n"
+            "@@ -1,1 +1,5 @@\n"
+            "--- old sql comment\n"
+            "+++ added_expr\n"
+            "+try:\n"
+            "+    work()\n"
+            "+except Exception:\n"
+            "+    pass   \n"
+        )
+        report = dh.analyze_diff(diff)
+        self.assertEqual(report.files_changed, 1)
+        self.assertEqual(report.lines_removed, 1)
+        self.assertEqual(report.lines_added, 5)
+        self.assertEqual(
+            [f.category for f in report.findings],
+            ["silent_exception_swallow"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

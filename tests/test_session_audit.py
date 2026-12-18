@@ -61,6 +61,51 @@ class TestTranscriptParsing(unittest.TestCase):
 
     def test_handles_empty_input(self) -> None:
         self.assertEqual(sa.parse_transcript("   \n  "), [])
+        self.assertEqual(sa.parse_transcript('{\n  "messages": []\n}\n'), [])
+        self.assertEqual(sa.parse_transcript('{\n  "conversation": []\n}\n'), [])
+        self.assertEqual(sa.parse_transcript('{\n  "items": []\n}\n'), [])
+
+    def test_parses_mixed_valid_and_malformed_jsonl_without_swallowing_plain_numbers(self) -> None:
+        mixed_jsonl = "\n".join(
+            [
+                json.dumps({"role": "user", "content": "First valid turn"}),
+                '{"role": "assistant", "content": "truncated line',
+                json.dumps({"role": "assistant", "content": "Recovered turn"}),
+            ]
+        )
+        messages = sa.parse_transcript(mixed_jsonl)
+        self.assertEqual(len(messages), 2)
+        self.assertEqual(messages[0].content, "First valid turn")
+        self.assertEqual(messages[1].content, "Recovered turn")
+
+        numeric_plain_text = "42\n\nPlain text note\n\n100\n"
+        plain_messages = sa.parse_transcript(numeric_plain_text)
+        self.assertEqual(len(plain_messages), 3)
+
+    def test_parses_bom_and_nested_or_non_string_content_blocks(self) -> None:
+        bom_json = "\ufeff" + json.dumps(
+            [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image", "data": 12345},
+                        {
+                            "type": "tool_result",
+                            "content": [{"type": "text", "text": "Nested tool text"}],
+                        },
+                    ],
+                },
+                {"role": "model", "parts": [{"text": "Gemini parts reply"}]},
+                {"role": 999, "content": {"text": {"value": "Assistants value reply"}}},
+                {"role": "user", "content": 42},
+                {"role": "assistant", "content": None},
+            ]
+        )
+        messages = sa.parse_transcript(bom_json)
+        self.assertEqual(len(messages), 3)
+        self.assertEqual(messages[0], sa.Message(role="user", content="Nested tool text"))
+        self.assertEqual(messages[1], sa.Message(role="assistant", content="Gemini parts reply"))
+        self.assertEqual(messages[2], sa.Message(role="unknown", content="Assistants value reply"))
 
 
 class TestSessionScoring(unittest.TestCase):
@@ -137,6 +182,44 @@ class TestSessionScoring(unittest.TestCase):
         metrics = sa.extract_metrics(messages)
         self.assertTrue(metrics.lexical_drift_detected)
 
+    def test_empty_and_single_turn_transcripts_are_green(self) -> None:
+        empty_report = sa.evaluate_session(sa.extract_metrics([]))
+        self.assertEqual(empty_report.status, sa.HealthStatus.GREEN)
+        self.assertEqual(empty_report.primary_action, sa.ActionKind.KEEP_GOING)
+        self.assertIn("No messages", empty_report.reasons[0])
+
+        single_report = sa.evaluate_session(
+            sa.extract_metrics([sa.Message("user", "Quick sanity check.")])
+        )
+        self.assertEqual(single_report.status, sa.HealthStatus.GREEN)
+        self.assertEqual(single_report.metrics.turn_count, 1)
+
+    def test_pattern_false_positive_guards_and_real_signals(self) -> None:
+        benign_messages = [
+            sa.Message("user", "Don't touch unrelated files in this PR."),
+            sa.Message("user", "Put auth in a completely separate module."),
+            sa.Message("user", "POST /tasks creates a new task in Postgres."),
+            sa.Message("user", "Change the subject of this email to Q4 Update."),
+            sa.Message("user", "Show 'Try again later' on 429 rate-limit errors."),
+            sa.Message("user", "Add a 'Start over' reset button to the wizard."),
+            sa.Message("user", "Every time I click save, the form crashes."),
+        ]
+        benign_metrics = sa.extract_metrics(benign_messages)
+        self.assertEqual(benign_metrics.explicit_topic_shifts, 0)
+        self.assertEqual(benign_metrics.correction_loops, 0)
+        self.assertEqual(benign_metrics.reusable_rule_signals, 0)
+
+        real_messages = [
+            sa.Message("user", "Every time you write SQL, use parameterized queries."),
+            sa.Message("user", "Try again with shorter bullets."),
+            sa.Message("user", "Let's start over."),
+            sa.Message("user", "New task: draft my cover letter."),
+        ]
+        real_metrics = sa.extract_metrics(real_messages)
+        self.assertEqual(real_metrics.reusable_rule_signals, 1)
+        self.assertEqual(real_metrics.correction_loops, 2)
+        self.assertEqual(real_metrics.explicit_topic_shifts, 1)
+
 
 class TestCli(unittest.TestCase):
     def test_cli_json_output_and_missing_file(self) -> None:
@@ -156,6 +239,20 @@ class TestCli(unittest.TestCase):
 
             missing_rc = sa.main([str(Path(tmp) / "does-not-exist.md")])
             self.assertEqual(missing_rc, 2)
+
+    def test_cli_handles_bom_and_non_utf8_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_file = Path(tmp) / "raw.jsonl"
+            raw_file.write_bytes(
+                b'\xef\xbb\xbf{"role": "user", "content": "Hello \xff\xfe world"}\n'
+            )
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = sa.main([str(raw_file), "--json"])
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["metrics"]["turn_count"], 1)
+            self.assertEqual(payload["status"], "green")
 
 
 if __name__ == "__main__":

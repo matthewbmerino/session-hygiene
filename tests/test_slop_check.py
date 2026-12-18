@@ -92,6 +92,130 @@ class TestSlopChecker(unittest.TestCase):
             missing_rc = sc.main([str(Path(tmp) / "nope.md")])
             self.assertEqual(missing_rc, 2)
 
+    def test_certainly_opener_and_contracted_hedge_detected(self) -> None:
+        text = "Certainly! It's worth noting that the cache hit rate doubled.\n"
+        report = sc.analyze_text(text)
+        categories = {f.category for f in report.findings}
+        self.assertIn("filler_opener", categories)
+        self.assertIn("empty_hedge", categories)
+
+    def test_technical_terms_avoid_false_positives_while_slop_phrases_flag(self) -> None:
+        technical = (
+            "Configure the Kerberos realm with a leading underscore and BLE beacon "
+            "for robust retry handling.\n"
+        )
+        tech_report = sc.analyze_text(technical)
+        self.assertEqual(tech_report.findings, ())
+        self.assertEqual(tech_report.grade, sc.ClarityGrade.CLEAN)
+
+        sloppy = (
+            "In the realm of modern tooling, this underscores the importance of "
+            "building a beacon of clarity.\n"
+        )
+        slop_report = sc.analyze_text(sloppy)
+        cliches = [f.matched.lower() for f in slop_report.findings if f.category == "ai_cliche"]
+        self.assertEqual(len(cliches), 3)
+
+    def test_tilde_fenced_code_blocks_ignored(self) -> None:
+        text = (
+            "Normal lead sentence.\n\n"
+            "~~~python\n"
+            "# delve tapestry paradigm shift\n"
+            "print('Great question!')\n"
+            "~~~\n"
+        )
+        report = sc.analyze_text(text)
+        self.assertEqual(report.findings, ())
+
+    def test_ignore_rule_and_ignore_term_via_api_and_cli(self) -> None:
+        monotonous = " ".join(
+            [
+                "The team shipped the billing update today.",
+                "The users tested the checkout screen today.",
+                "The leads checked the metrics report today.",
+                "The group closed the backlog tickets today.",
+                "The staff logged the release summary today.",
+                "The squad shared the morning update today.",
+            ]
+        )
+        text = (
+            f"{monotonous}\n"
+            "Apache Tapestry excels at fostering clean page components.\n"
+        )
+        default_report = sc.analyze_text(text)
+        default_cats = {f.category for f in default_report.findings}
+        self.assertIn("monotonous_rhythm", default_cats)
+        self.assertIn("ai_cliche", default_cats)
+
+        tuned = sc.analyze_text(
+            text,
+            ignore_rules=["monotonous_rhythm"],
+            ignore_terms=["tapestry", "foster"],
+        )
+        self.assertEqual(tuned.findings, ())
+        self.assertEqual(tuned.grade, sc.ClarityGrade.CLEAN)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            draft = Path(tmp) / "draft.md"
+            draft.write_text(text, encoding="utf-8")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = sc.main(
+                    [
+                        str(draft),
+                        "--ignore-rule",
+                        "monotonous_rhythm",
+                        "--ignore-term",
+                        "tapestry",
+                        "--ignore-term",
+                        "foster",
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["findings"], [])
+            self.assertEqual(payload["grade"], "clean")
+
+    def test_inline_suppression_markdown_and_plain_text(self) -> None:
+        text = (
+            "Great question! <!-- slop-check: ignore -->\n"
+            "Let us delve into Apache Tapestry. # slop-check: ignore\n"
+            "This paradigm shift works seamlessly.\n"
+        )
+        report = sc.analyze_text(text)
+        self.assertEqual({f.line for f in report.findings}, {3})
+        self.assertEqual(report.word_count, 13)
+
+    def test_empty_whitespace_bom_and_non_utf8_edge_cases(self) -> None:
+        for empty in ("", "   \n\t  "):
+            report = sc.analyze_text(empty)
+            self.assertEqual(report.word_count, 0)
+            self.assertEqual(report.grade, sc.ClarityGrade.CLEAN)
+            self.assertEqual(report.findings, ())
+
+        bom_code = "\ufeff```python\ndelve = 'Great question!'\n```\n"
+        self.assertEqual(sc.analyze_text(bom_code).findings, ())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_file = Path(tmp) / "latin1.txt"
+            raw_file.write_bytes(b"\xef\xbb\xbfRelease notes \xff\xfe ready for review.\n")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = sc.main([str(raw_file), "--json"])
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["grade"], "clean")
+
+    def test_ignore_term_handles_silent_e_inflections_and_punctuation(self) -> None:
+        text = "Certainly! We are delving into this without underscoring the importance of speed.\n"
+        report = sc.analyze_text(
+            text,
+            ignore_terms=("certainly!", "delve", "underscore"),
+        )
+        self.assertEqual(report.findings, ())
+        self.assertEqual(report.grade, sc.ClarityGrade.CLEAN)
+
 
 if __name__ == "__main__":
     unittest.main()
