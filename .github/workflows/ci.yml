@@ -134,3 +134,4 @@ jobs:
             Remove-Item Env:ANTIGRAVITY_CONFIG_DIR -ErrorAction SilentlyContinue
             if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
           }
+          exit 0
