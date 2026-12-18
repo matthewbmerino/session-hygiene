@@ -23,6 +23,7 @@ Targets:
   hermes              Install skill(s) to ${HERMES_HOME:-~/.hermes}/skills/
   antigravity-plugin  Install full plugin bundle to ${ANTIGRAVITY_CONFIG_DIR:-~/.gemini/config}/plugins/session-hygiene
   antigravity         Install standalone skill(s) to ${ANTIGRAVITY_CONFIG_DIR:-~/.gemini/config}/skills/
+  codex               Install skill(s) to ${CODEX_HOME:-~/.codex}/skills/
   claude-code         Install skill(s) to ${CLAUDE_CONFIG_DIR:-~/.claude}/skills/
   project             Install skill(s) into <project-dir>/.agents/skills/
 
@@ -38,6 +39,7 @@ Options:
 Environment overrides:
   HERMES_HOME             Base directory for Hermes Agent (default: ~/.hermes -> $HERMES_HOME/skills)
   ANTIGRAVITY_CONFIG_DIR  Base directory for Antigravity (default: ~/.gemini/config -> .../skills or .../plugins/session-hygiene)
+  CODEX_HOME              Base directory for OpenAI Codex CLI (default: ~/.codex -> $CODEX_HOME/skills)
   CLAUDE_CONFIG_DIR       Base directory for Claude Code (default: ~/.claude -> $CLAUDE_CONFIG_DIR/skills)
 
 For browser/desktop skill upload (no terminal needed):
@@ -159,7 +161,7 @@ if [[ -z "$TARGET" ]]; then
 fi
 
 case "$TARGET" in
-  claude-code|hermes|antigravity|antigravity-plugin|project) ;;
+  claude-code|codex|hermes|antigravity|antigravity-plugin|project) ;;
   *)
     echo "Error: Unsupported target '${TARGET}'." >&2
     usage >&2
@@ -356,6 +358,15 @@ case "$TARGET" in
       ROOT_DIR="${CLAUDE_BASE}/skills"
     fi
     install_skills_into_root "$ROOT_DIR" "Claude Code"
+    ;;
+  codex)
+    if [[ "$DEST_EXPLICIT" -eq 1 ]]; then
+      ROOT_DIR="$DEST_OVERRIDE"
+    else
+      CODEX_BASE="$(resolve_base_dir "CODEX_HOME" "${CODEX_HOME:-}" ".codex")"
+      ROOT_DIR="${CODEX_BASE}/skills"
+    fi
+    install_skills_into_root "$ROOT_DIR" "Codex CLI"
     ;;
   hermes)
     if [[ "$DEST_EXPLICIT" -eq 1 ]]; then

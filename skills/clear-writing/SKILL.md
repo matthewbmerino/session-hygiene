@@ -11,8 +11,9 @@ description: >-
 license: MIT
 compatibility: >-
   Works in any chat or agent environment with zero dependencies (Hermes Agent,
-  Antigravity, Claude, Claude Code, and any agentskills.io-compatible tool).
-  Optional Python 3.10+ draft checker included for CLI environments.
+  Antigravity, OpenAI Codex, ChatGPT, Claude, Claude Code, and any
+  agentskills.io-compatible tool). Optional Python 3.10+ draft checker included
+  for CLI environments.
 metadata:
   author: matthewbmerino
   version: "1.1.1"

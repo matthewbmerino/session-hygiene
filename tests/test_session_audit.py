@@ -135,13 +135,29 @@ class TestSessionScoring(unittest.TestCase):
         metrics = sa.extract_metrics(messages)
         hermes_report = sa.evaluate_session(metrics, platform=sa.Platform.HERMES)
         cc_report = sa.evaluate_session(metrics, platform=sa.Platform.CLAUDE_CODE)
+        codex_report = sa.evaluate_session(metrics, platform=sa.Platform.CODEX)
+        chatgpt_report = sa.evaluate_session(metrics, platform=sa.Platform.CHATGPT)
         web_report = sa.evaluate_session(metrics, platform=sa.Platform.CLAUDE)
 
         self.assertEqual(hermes_report.status, sa.HealthStatus.YELLOW)
         self.assertEqual(hermes_report.primary_action, sa.ActionKind.COMPACT)
         self.assertIn("/compress", hermes_report.command_hint)
         self.assertIn("/compact", cc_report.command_hint)
+        self.assertIn("/compact", codex_report.command_hint)
+        self.assertIn("Briefcase Handoff", chatgpt_report.command_hint)
         self.assertIn("Briefcase Handoff", web_report.command_hint)
+
+        red_metrics = sa.extract_metrics(
+            [
+                sa.Message("user", "Always use concise tables."),
+                sa.Message("user", "Unrelated question: plan my weekend trip."),
+            ]
+        )
+        codex_red = sa.evaluate_session(red_metrics, platform=sa.Platform.CODEX)
+        chatgpt_red = sa.evaluate_session(red_metrics, platform=sa.Platform.CHATGPT)
+        self.assertIn("AGENTS.md", codex_red.command_hint)
+        self.assertIn("/new", codex_red.command_hint)
+        self.assertIn("Saved Memory", chatgpt_red.command_hint)
 
     def test_explicit_topic_shift_triggers_red_and_save_rules(self) -> None:
         messages = [

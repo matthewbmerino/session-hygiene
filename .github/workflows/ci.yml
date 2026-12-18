@@ -38,6 +38,7 @@ jobs:
       - name: Verify shell installer (dry-run and isolated temp install)
         run: |
           ./install.sh --target claude-code --dry-run
+          ./install.sh --target codex --dry-run
           ./install.sh --target hermes --skills session-hygiene,clear-writing --dry-run
           ./install.sh --target antigravity --dry-run
           ./install.sh --target antigravity-plugin --dry-run

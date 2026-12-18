@@ -29,7 +29,7 @@ def run_installer(
 ) -> subprocess.CompletedProcess[str]:
     """Run install.sh in an isolated environment without touching real user config."""
     env = os.environ.copy()
-    for var in ("HERMES_HOME", "ANTIGRAVITY_CONFIG_DIR", "CLAUDE_CONFIG_DIR"):
+    for var in ("HERMES_HOME", "ANTIGRAVITY_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CONFIG_DIR"):
         env.pop(var, None)
     if env_overrides:
         for key, value in env_overrides.items():
@@ -108,6 +108,19 @@ class TestInstallerOverrides(unittest.TestCase):
             self.assertTrue((plugin_dir / "skills" / "session-hygiene" / "SKILL.md").is_file())
             self.assertTrue((plugin_dir / "skills" / "clear-writing" / "SKILL.md").is_file())
             self.assertFalse((plugin_dir / "skills" / "clean-engineering").exists())
+
+    def test_codex_home_override_installs_all_skills(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            codex_home = Path(tmp) / "custom-codex"
+            res = run_installer(
+                "--target",
+                "codex",
+                env_overrides={"CODEX_HOME": str(codex_home)},
+            )
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+
+            for skill in ALL_SKILLS:
+                self.assertTrue((codex_home / "skills" / skill / "SKILL.md").is_file())
 
     def test_claude_config_dir_override_installs_all_skills(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

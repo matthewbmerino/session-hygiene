@@ -56,7 +56,7 @@ Save as `PROJECT-STATUS.md` (or upload to your workspace / project knowledge fil
 
 ## 3. Focused Compact / Compress Command
 
-- **Claude Code / Antigravity:**
+- **Codex CLI / Claude Code / Antigravity:**
   ```text
   /compact Keep: <final decisions, current state, active files, exact next step>. Drop: <abandoned drafts, failed retries, side questions>.
   ```
@@ -64,7 +64,7 @@ Save as `PROJECT-STATUS.md` (or upload to your workspace / project knowledge fil
   ```text
   /compress focus <active topic, final decisions, and exact next step>
   ```
-- **Claude Web / Enterprise:**
+- **ChatGPT / Claude (Web & Desktop):**
   Provide Template 1 (**Briefcase Handoff**) and tell the user: *"Click **New Chat** (inside the same Project if you use one) and paste the Briefcase as message #1."*
 
 ---

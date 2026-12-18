@@ -22,6 +22,8 @@ from typing import Any, Sequence
 class Platform(str, Enum):
     CLAUDE = "claude"
     CLAUDE_CODE = "claude-code"
+    CODEX = "codex"
+    CHATGPT = "chatgpt"
     HERMES = "hermes"
     ANTIGRAVITY = "antigravity"
     GENERIC = "generic"
@@ -139,6 +141,25 @@ _PLATFORM_COMMANDS: dict[Platform, dict[ActionKind, str]] = {
         ActionKind.START_FRESH: (
             "Save any lasting rules with `/memory`, run `/clear`, and paste a "
             "Briefcase Handoff if continuing work."
+        ),
+    },
+    Platform.CODEX: {
+        ActionKind.KEEP_GOING: "Keep going—no maintenance needed.",
+        ActionKind.COMPACT: "Run `/compact` to summarize and free up desk space.",
+        ActionKind.START_FRESH: (
+            "Save any lasting repo rules in `AGENTS.md` (or `/memories`), run "
+            "`/new` (or `/clear`), and paste a Briefcase Handoff if continuing work."
+        ),
+    },
+    Platform.CHATGPT: {
+        ActionKind.KEEP_GOING: "Keep going in this chat—no maintenance needed.",
+        ActionKind.COMPACT: (
+            "Generate a Briefcase Handoff, click New Chat (in the same Project if "
+            "used), and paste the Briefcase as message #1."
+        ),
+        ActionKind.START_FRESH: (
+            "Save any lasting preferences to Project Instructions, Custom Instructions, "
+            "or Saved Memory, click New Chat, and paste a Briefcase Handoff if continuing work."
         ),
     },
     Platform.HERMES: {

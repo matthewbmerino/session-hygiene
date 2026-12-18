@@ -8,8 +8,10 @@
   Supported environment variable overrides:
     HERMES_HOME             Base dir for Hermes Agent (default: $env:USERPROFILE\.hermes -> skills\)
     ANTIGRAVITY_CONFIG_DIR  Base dir for Antigravity (default: $env:USERPROFILE\.gemini\config -> skills\ or plugins\session-hygiene)
+    CODEX_HOME              Base dir for OpenAI Codex CLI (default: $env:USERPROFILE\.codex -> skills\)
     CLAUDE_CONFIG_DIR       Base dir for Claude Code (default: $env:USERPROFILE\.claude -> skills\)
 .EXAMPLE
+  .\install.ps1 -Target codex
   .\install.ps1 -Target claude-code
   .\install.ps1 -Target hermes -Skills session-hygiene,clear-writing
   .\install.ps1 -Target antigravity-plugin
@@ -35,7 +37,7 @@ $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SkillsRoot = Join-Path $RepoRoot 'skills'
 $AgSrc = Join-Path $RepoRoot 'packaging\antigravity'
 $AllSkills = @('session-hygiene', 'clear-writing', 'clean-engineering')
-$ValidTargets = @('claude-code', 'hermes', 'antigravity', 'antigravity-plugin', 'project')
+$ValidTargets = @('claude-code', 'codex', 'hermes', 'antigravity', 'antigravity-plugin', 'project')
 
 function Show-Usage {
   $usage = @"
@@ -45,6 +47,7 @@ Targets:
   hermes              Install skill(s) to `$env:HERMES_HOME\skills (default: `$env:USERPROFILE\.hermes\skills)
   antigravity-plugin  Install full plugin bundle to `$env:ANTIGRAVITY_CONFIG_DIR\plugins\session-hygiene
   antigravity         Install standalone skill(s) to `$env:ANTIGRAVITY_CONFIG_DIR\skills
+  codex               Install skill(s) to `$env:CODEX_HOME\skills (default: `$env:USERPROFILE\.codex\skills)
   claude-code         Install skill(s) to `$env:CLAUDE_CONFIG_DIR\skills (default: `$env:USERPROFILE\.claude\skills)
   project             Install skill(s) into <ProjectDir>\.agents\skills
 
@@ -60,6 +63,7 @@ Options:
 Environment overrides:
   HERMES_HOME             Base directory for Hermes Agent (default: `$env:USERPROFILE\.hermes)
   ANTIGRAVITY_CONFIG_DIR  Base directory for Antigravity (default: `$env:USERPROFILE\.gemini\config)
+  CODEX_HOME              Base directory for OpenAI Codex CLI (default: `$env:USERPROFILE\.codex)
   CLAUDE_CONFIG_DIR       Base directory for Claude Code (default: `$env:USERPROFILE\.claude)
 "@
   Write-Host $usage
@@ -254,6 +258,14 @@ switch ($Target) {
       Join-Path (Resolve-BaseDir 'CLAUDE_CONFIG_DIR' $env:CLAUDE_CONFIG_DIR '.claude') 'skills'
     }
     Install-IntoRoot -RootDir $RootDir -Label 'Claude Code'
+  }
+  'codex' {
+    $RootDir = if ($DestExplicit) {
+      $DestResolved
+    } else {
+      Join-Path (Resolve-BaseDir 'CODEX_HOME' $env:CODEX_HOME '.codex') 'skills'
+    }
+    Install-IntoRoot -RootDir $RootDir -Label 'Codex CLI'
   }
   'hermes' {
     $RootDir = if ($DestExplicit) {

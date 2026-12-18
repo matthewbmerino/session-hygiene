@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Standard: agentskills.io](https://img.shields.io/badge/Standard-agentskills.io-0EA5E9.svg)](https://agentskills.io)
 
-**A modular, cross-platform Agent Skills suite for AI session maintenance, clear writing, and clean engineering—built for Hermes Agent, Google Antigravity, Claude, Claude Code, and any `agentskills.io`-compatible tool.**
+**A modular, cross-platform Agent Skills suite for AI session maintenance, clear writing, and clean engineering—built for Hermes Agent, Google Antigravity, OpenAI Codex, ChatGPT, Claude, Claude Code, and any `agentskills.io`-compatible tool.**
 
 Most weak AI output is not a prompting problem. It comes from working on a **cluttered desk** (long threads full of stale drafts and topic switches), letting saved memory accumulate one-off notes, repeating failed retries in a poisoned thread, or accepting bloated prose and oversized code diffs.
 
@@ -77,7 +77,7 @@ No common AI-slop or filler tells detected.
 
 ## Installation
 
-### Option 1: One-Command Installer (Hermes Agent, Antigravity, Claude Code, Project Repos)
+### Option 1: One-Command Installer (Hermes Agent, Antigravity, Codex CLI, Claude Code, Project Repos)
 
 **macOS / Linux:**
 ```bash
@@ -87,6 +87,7 @@ cd session-hygiene
 # Install into your tool:
 ./install.sh --target hermes
 ./install.sh --target antigravity-plugin
+./install.sh --target codex
 ./install.sh --target claude-code
 
 # Install a subset of skills:
@@ -100,11 +101,12 @@ cd session-hygiene
 ```powershell
 .\install.ps1 -Target hermes
 .\install.ps1 -Target antigravity-plugin
+.\install.ps1 -Target codex
 .\install.ps1 -Target claude-code
 .\install.ps1 -Target project -ProjectDir C:\path\to\your-repo
 ```
 
-**Custom paths & environment overrides:** Set `HERMES_HOME`, `ANTIGRAVITY_CONFIG_DIR`, or `CLAUDE_CONFIG_DIR` to relocate the default base directory for a tool, or pass `--dest <path>` (`-Dest <path>` in PowerShell) to install directly into any custom directory. Add `--dry-run` (`-DryRun`) to preview resolved destinations before writing files.
+**Custom paths & environment overrides:** Set `HERMES_HOME`, `ANTIGRAVITY_CONFIG_DIR`, `CODEX_HOME`, or `CLAUDE_CONFIG_DIR` to relocate the default base directory for a tool, or pass `--dest <path>` (`-Dest <path>` in PowerShell) to install directly into any custom directory. Add `--dry-run` (`-DryRun`) to preview resolved destinations before writing files.
 
 ### Option 2: Download Release ZIPs (No Command Line)
 
@@ -118,6 +120,8 @@ Download any package from the **[latest GitHub Release](https://github.com/matth
 Where to load them:
 - **Hermes Agent:** Unzip into `~/.hermes/skills/` (or your project's `skills/` folder).
 - **Google Antigravity:** Unzip `session-hygiene-suite-antigravity.zip` into `~/.gemini/config/plugins/session-hygiene` (or individual skill ZIPs into `~/.gemini/config/skills/`).
+- **OpenAI Codex CLI:** Unzip into `~/.codex/skills/` (or `.agents/skills/` inside a repository).
+- **ChatGPT (Web, Desktop, Team & Enterprise):** Copy the `SKILL.md` instructions into a **ChatGPT Project** or **Custom GPT** instructions field, and upload files from `references/` as Project knowledge files.
 - **Claude (Web, Desktop, Team & Enterprise):** Open **Settings → Capabilities** (or **Customize**) → **Skills → Upload Skill** and select each `*-skill.zip`.
 - **Claude Code / other `agentskills.io` agents:** Unzip into `~/.claude/skills/` or `.agents/skills/`.
 
@@ -142,7 +146,7 @@ Every helper script uses **Python 3 standard library only** (`pip install` is ne
 
 ```bash
 # 1. Audit a chat transcript (JSONL, JSON, Markdown, or text)
-#    Platforms: hermes | antigravity | claude | claude-code | generic
+#    Platforms: hermes | antigravity | codex | chatgpt | claude | claude-code | generic
 python3 skills/session-hygiene/scripts/session_audit.py chat.md --platform hermes
 
 # 2. Scan a draft for AI clichés, filler openers, and monotonous rhythm

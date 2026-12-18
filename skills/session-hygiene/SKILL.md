@@ -13,8 +13,9 @@ description: >-
 license: MIT
 compatibility: >-
   Works in any chat or agent environment with zero dependencies (Hermes Agent,
-  Antigravity, Claude, Claude Code, and any agentskills.io-compatible tool).
-  Optional Python 3.10+ audit script included for CLI environments.
+  Antigravity, OpenAI Codex, ChatGPT, Claude, Claude Code, and any
+  agentskills.io-compatible tool). Optional Python 3.10+ audit script included
+  for CLI environments.
 metadata:
   author: matthewbmerino
   version: "1.1.1"
@@ -51,7 +52,7 @@ Run on demand ("should I compact or start fresh?") or append a brief nudge when 
 *Optional CLI verification:* If terminal access and a transcript file are available, run [scripts/session_audit.py](./scripts/session_audit.py):
 
 ```bash
-python3 scripts/session_audit.py <transcript-file> --platform <claude|claude-code|hermes|antigravity|generic>
+python3 scripts/session_audit.py <transcript-file> --platform <hermes|antigravity|codex|chatgpt|claude|claude-code|generic>
 ```
 
 Without shell access, evaluate directly from the active conversation.
