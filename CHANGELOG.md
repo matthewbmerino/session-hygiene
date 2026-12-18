@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.1.0] - 2026-12-18
+
+### Added
+- **Suppression and tuning flags for CLI auditors:**
+  - `slop_check.py`: repeatable `--ignore-rule` and `--ignore-term` flags (with inflection and punctuation handling) plus inline `<!-- slop-check: ignore -->` and `# slop-check: ignore` line suppressions.
+  - `diff_hygiene.py`: repeatable `--ignore-rule`, `--max-added-lines`, and `--max-files` flags, plus inline `# diff-hygiene: ignore` / `// diff-hygiene: ignore` suppressions (never bypassing `possible_secret` or `protected_file` blockers).
+- **Installer path overrides and validation (`install.sh`, `install.ps1`):** `HERMES_HOME`, `ANTIGRAVITY_CONFIG_DIR`, `CLAUDE_CONFIG_DIR`, and `--dest` / `-Dest` overrides, strict non-existent path and allowlist checks, owned-entry plugin updates, and 18 end-to-end tests in `tests/test_installers.py`.
+- **README proof-of-value & tuning docs:** real CLI outputs for `session_audit.py` and before/after `slop_check.py`, plus rule-tuning documentation.
+
+### Changed
+- **Python & CI alignment:** standardized on Python 3.10+ across skills and docs, expanded CI to Python `3.10`–`3.13`, upgraded GitHub Actions to Node 24 major tags (`checkout@v7`, `setup-python@v7`, `action-gh-release@v3`), added least-privilege CI permissions, and added `SHA256SUMS.txt` verification and isolated installer checks in CI.
+
+### Fixed
+- **`diff_hygiene.py`:** multi-line `silent_exception_swallow` detection (including trailing whitespace), comment/string filtering for `debug_leftover`, deleted-file and binary-file `--protect` checks, hunk-aware header tracking, and CRLF/BOM/non-UTF8 handling.
+- **`slop_check.py`:** `certainly!` opener matching, narrowed technical false positives (`realm`, `underscore`, `beacon`), tilde code-fence stripping, and UTF-8 BOM / non-UTF8 resilience.
+- **`session_audit.py`:** narrowed false-positive triggers on normal engineering and bug-report phrasing, fixed empty `{"messages": []}` JSON parsing, UTF-8 BOM detection, malformed JSONL handling, and nested content-block extraction.
+
 ## [1.0.0] - 2026-12-18
 
 ### Added

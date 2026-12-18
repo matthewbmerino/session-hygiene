@@ -22,7 +22,56 @@ Each skill owns one job and loads on demand:
 | **[`clear-writing`](./skills/clear-writing/SKILL.md)** | Writing & Docs | Cuts filler openers, buzzwords, and LLM clichés; matches reply length to the weight of the ask; enforces grounded facts over guesswork; supports voice calibration from writing samples. | `slop_check.py` |
 | **[`clean-engineering`](./skills/clean-engineering/SKILL.md)** | Software Engineering | Contract-first specs before multi-file edits, single responsibility with zero speculative abstractions, explicit error handling (no silent swallows), protected-file boundaries, and 4-lens diff reviews. | `diff_hygiene.py` |
 
-> **Works with or without a terminal:** Every skill runs natively in chat-only apps even when code execution is disabled. The included stdlib Python 3.9+ scripts activate automatically in CLI and agent environments.
+> **Works with or without a terminal:** Every skill runs natively in chat-only apps even when code execution is disabled. The included stdlib Python 3.10+ scripts activate automatically in CLI and agent environments.
+
+---
+
+## What It Looks Like
+
+### 1. Session Desk Audit (`session_audit.py`)
+
+Running `session_audit.py` on a cluttered thread with mid-chat topic switches, repeated corrections, and an unsaved preference:
+
+```text
+Desk Status: RED (Health Score: 20/100)
+Recommended Action: Save any durable preferences first, then start a new chat with a short Briefcase Handoff.
+Before clearing: Save the recurring preferences/rules mentioned in this chat.
+Why:
+  - Conversation switched to a different topic mid-thread.
+  - 2-Strike Pivot triggered (3 correction loops)—stop arguing in a cluttered thread and restart fresh with a cleaner prompt.
+```
+
+Desk statuses map to one action: `GREEN` = keep going, `YELLOW` = compact/compress, `RED` = save durable rules and start fresh with a Briefcase Handoff.
+
+### 2. Clear Writing Before & After (`slop_check.py`)
+
+**Before (41 words):**
+```text
+Great question! Our Q3 caching update is not just a performance patch, it's a pivotal step that seamlessly cuts read load. It's important to note that p95 API latency dropped from 420 ms to 110 ms after rollout. Hope this helps!
+```
+
+`slop_check.py` output on the draft above:
+```text
+Clarity Grade: HEAVY_SLOP (Score: 56/100, 41 words)
+Findings (6):
+  - [filler_opener] (line 1) 'Great question' -> Delete the throat-clearing opener and lead directly with the point.
+  - [ai_cliche] (line 1) 'pivotal' -> Swap inflated vocabulary for a plain verb, noun, or concrete metric.
+  - [ai_cliche] (line 1) 'seamlessly' -> Swap inflated vocabulary for a plain verb, noun, or concrete metric.
+  - [dramatic_negation] (line 1) "is not just a performance patch, it's" -> State what it actually is in one direct sentence instead of a 'not just X, it's Y' contrast.
+  - [empty_hedge] (line 1) "It's important to note that" -> Drop the lead-in phrase and keep the actual claim.
+  - [sycophantic_closer] (line 1) 'Hope this helps' -> End cleanly on the final point or concrete next step.
+```
+
+**After (20 words):**
+```text
+The Q3 caching update cut read load and dropped p95 API latency from 420 ms to 110 ms after rollout.
+```
+
+`slop_check.py` output on the rewrite:
+```text
+Clarity Grade: CLEAN (Score: 100/100, 20 words)
+No common AI-slop or filler tells detected.
+```
 
 ---
 
@@ -54,6 +103,8 @@ cd session-hygiene
 .\install.ps1 -Target claude-code
 .\install.ps1 -Target project -ProjectDir C:\path\to\your-repo
 ```
+
+**Custom paths & environment overrides:** Set `HERMES_HOME`, `ANTIGRAVITY_CONFIG_DIR`, or `CLAUDE_CONFIG_DIR` to relocate the default base directory for a tool, or pass `--dest <path>` (`-Dest <path>` in PowerShell) to install directly into any custom directory. Add `--dry-run` (`-DryRun`) to preview resolved destinations before writing files.
 
 ### Option 2: Download Release ZIPs (No Command Line)
 
@@ -101,6 +152,19 @@ python3 skills/clear-writing/scripts/slop_check.py draft_memo.md
 git diff | python3 skills/clean-engineering/scripts/diff_hygiene.py - --protect "migrations/*"
 ```
 
+### Tuning Rules & Suppressing False Positives
+
+Both `slop_check.py` and `diff_hygiene.py` support repeatable CLI overrides and targeted inline comments:
+
+- **`slop_check.py`**
+  - `--ignore-rule <category>` (repeatable): skip any rule (`ai_cliche`, `dramatic_negation`, `em_dash_overuse`, `empty_hedge`, `filler_opener`, `monotonous_rhythm`, `sycophantic_closer`).
+  - `--ignore-term <word>` (repeatable, case-insensitive): allow domain vocabulary such as `--ignore-term tapestry`.
+  - Inline line suppression: append `<!-- slop-check: ignore -->` in Markdown/HTML or `# slop-check: ignore` in plain text.
+- **`diff_hygiene.py`**
+  - `--ignore-rule <category>` (repeatable): skip any rule (`bare_except`, `debug_leftover`, `oversized_diff`, `possible_secret`, `protected_file`, `silent_exception_swallow`, `unresolved_marker`, `wide_blast_radius`).
+  - Threshold & boundary flags: `--max-added-lines <N>` (default `400`), `--max-files <N>` (default `12`), and `--protect <glob>` (repeatable).
+  - Inline line suppression: add `# diff-hygiene: ignore` or `// diff-hygiene: ignore` (also `/* ... */`, `-- ...`, `<!-- ... -->`) on an intentional line. Inline comments **never** suppress `BLOCKER` findings (`possible_secret` or `protected_file`).
+
 ---
 
 ## Architecture & Engineering Principles
@@ -115,7 +179,7 @@ session-hygiene/
 ├── tools/build_dist.py              # Spec validator + privacy/leak gate + deterministic ZIP builder
 ├── tests/                           # Full stdlib unittest suite (parsers, scoring, spec, packaging)
 ├── install.sh / install.ps1         # Selective macOS/Linux & Windows installers (--dry-run supported)
-└── .github/workflows/               # CI matrix (Python 3.10–3.12) + tag-triggered GitHub Releases
+└── .github/workflows/               # CI matrix (Python 3.10–3.13) + tag-triggered GitHub Releases
 ```
 
 Key design choices:
