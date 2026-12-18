@@ -185,7 +185,8 @@ class TestSlopChecker(unittest.TestCase):
         )
         report = sc.analyze_text(text)
         self.assertEqual({f.line for f in report.findings}, {3})
-        self.assertEqual(report.word_count, 13)
+        self.assertEqual(report.word_count, 5)
+        self.assertEqual(report.sentence_count, 1)
 
     def test_empty_whitespace_bom_and_non_utf8_edge_cases(self) -> None:
         for empty in ("", "   \n\t  "):
@@ -213,6 +214,24 @@ class TestSlopChecker(unittest.TestCase):
             text,
             ignore_terms=("certainly!", "delve", "underscore"),
         )
+        self.assertEqual(report.findings, ())
+        self.assertEqual(report.grade, sc.ClarityGrade.CLEAN)
+
+    def test_filler_opener_variants_match_independently(self) -> None:
+        samples = (
+            "Great question! Here is the answer.",
+            "I'd be happy to review the proposal.",
+            "Certainly! Let us update the schedule.",
+            "In today's fast-paced world, clarity matters.",
+        )
+        for sample in samples:
+            report = sc.analyze_text(sample)
+            categories = {f.category for f in report.findings}
+            self.assertIn("filler_opener", categories, msg=f"Missed sample: {sample!r}")
+
+    def test_double_backtick_inline_code_stripped(self) -> None:
+        text = "Wrap literal ticks like `` `Great question!` and pivotal `` inside double backticks.\n"
+        report = sc.analyze_text(text)
         self.assertEqual(report.findings, ())
         self.assertEqual(report.grade, sc.ClarityGrade.CLEAN)
 

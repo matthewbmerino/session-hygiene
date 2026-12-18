@@ -14,7 +14,7 @@ compatibility: >-
   Optional Python 3.10+ diff hygiene script included for CLI environments.
 metadata:
   author: matthewbmerino
-  version: "1.1.0"
+  version: "1.1.1"
   category: engineering
 ---
 

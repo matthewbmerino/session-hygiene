@@ -388,7 +388,7 @@ def extract_metrics(
         explicit_topic_shifts=_count_matching_messages(user_texts, _TOPIC_SHIFT_PATTERNS),
         lexical_drift_detected=_detect_lexical_drift(user_texts, thresholds),
         large_paste_count=sum(
-            1 for m in messages if len(m.content) >= thresholds.large_paste_chars
+            1 for text in user_texts if len(text) >= thresholds.large_paste_chars
         ),
         reusable_rule_signals=_count_matching_messages(user_texts, _REUSABLE_RULE_PATTERNS),
     )
@@ -521,12 +521,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _read_stdin_text() -> str:
+    buffer = getattr(sys.stdin, "buffer", None)
+    if buffer is not None:
+        return buffer.read().decode("utf-8-sig", errors="replace")
+    return sys.stdin.read()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
 
     if args.source == "-":
-        raw_text = sys.stdin.read()
+        try:
+            raw_text = _read_stdin_text()
+        except OSError as exc:
+            print(f"Error: could not read stdin: {exc}", file=sys.stderr)
+            return 2
     else:
         path = Path(args.source)
         if not path.is_file():

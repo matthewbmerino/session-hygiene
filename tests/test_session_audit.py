@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = (
     Path(__file__).resolve().parent.parent
@@ -170,6 +171,20 @@ class TestSessionScoring(unittest.TestCase):
         report = sa.evaluate_session(metrics, platform=sa.Platform.CLAUDE_CODE)
         self.assertIn(report.status, {sa.HealthStatus.YELLOW, sa.HealthStatus.RED})
 
+    def test_large_paste_count_ignores_long_assistant_responses(self) -> None:
+        long_block = "x" * 3_500
+        assistant_only = [
+            sa.Message("user", "Write the full parser module."),
+            sa.Message("assistant", long_block),
+        ]
+        self.assertEqual(sa.extract_metrics(assistant_only).large_paste_count, 0)
+
+        with_user_paste = [
+            sa.Message("user", long_block),
+            sa.Message("assistant", long_block),
+        ]
+        self.assertEqual(sa.extract_metrics(with_user_paste).large_paste_count, 1)
+
     def test_lexical_drift_detected_across_six_divergent_user_turns(self) -> None:
         messages = [
             sa.Message("user", "Quarterly revenue forecast spreadsheet formula reconciliation."),
@@ -253,6 +268,25 @@ class TestCli(unittest.TestCase):
             payload = json.loads(buf.getvalue())
             self.assertEqual(payload["metrics"]["turn_count"], 1)
             self.assertEqual(payload["status"], "green")
+
+    def test_cli_stdin_handles_malformed_utf8_and_stringio_mock(self) -> None:
+        raw_stdin = io.TextIOWrapper(
+            io.BytesIO(b"\xef\xbb\xbfUser: Hello \xff\xfe world\nAssistant: Hi!\n"),
+            encoding="utf-8",
+        )
+        buf = io.StringIO()
+        with mock.patch.object(sys, "stdin", raw_stdin), redirect_stdout(buf):
+            rc = sa.main(["-", "--json"])
+        self.assertEqual(rc, 0)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["metrics"]["turn_count"], 2)
+        self.assertEqual(payload["status"], "green")
+
+        mock_buf = io.StringIO()
+        with mock.patch.object(sys, "stdin", io.StringIO("User: Quick check.\n")), redirect_stdout(mock_buf):
+            rc2 = sa.main(["-", "--json"])
+        self.assertEqual(rc2, 0)
+        self.assertEqual(json.loads(mock_buf.getvalue())["metrics"]["turn_count"], 1)
 
 
 if __name__ == "__main__":

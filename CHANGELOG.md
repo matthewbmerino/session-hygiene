@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.1.1] - 2026-12-18
+
+### Fixed
+- **`slop_check.py`:** explicitly grouped `filler_opener` alternation, excluded inline-suppressed lines from `word_count` and sentence-length metrics, and stripped double-backtick inline code spans (`` ``...`` ``).
+- **`session_audit.py`:** restricted `large_paste_count` to user messages only so long assistant outputs are not penalized, and decoded stdin with `utf-8-sig` + `errors="replace"` while preserving `StringIO` test mock compatibility.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added

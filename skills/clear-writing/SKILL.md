@@ -15,7 +15,7 @@ compatibility: >-
   Optional Python 3.10+ draft checker included for CLI environments.
 metadata:
   author: matthewbmerino
-  version: "1.1.0"
+  version: "1.1.1"
   category: writing
 ---
 

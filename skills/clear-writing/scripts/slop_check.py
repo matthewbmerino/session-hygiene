@@ -53,7 +53,7 @@ _RULE_SPECS: tuple[tuple[str, re.Pattern[str], str, int], ...] = (
     (
         "filler_opener",
         re.compile(
-            r"\b(?:great question|i'?d be happy to|in today'?s (?:fast-paced|rapidly evolving|ever-changing) (?:world|landscape|environment))\b|\bcertainly!",
+            r"(?:\b(?:great question|i'?d be happy to|in today'?s (?:fast-paced|rapidly evolving|ever-changing) (?:world|landscape|environment))\b|\bcertainly!)",
             re.IGNORECASE,
         ),
         "Delete the throat-clearing opener and lead directly with the point.",
@@ -103,7 +103,7 @@ ALL_RULES: frozenset[str] = frozenset(
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 _WORD_RE = re.compile(r"\b[\w'-]+\b")
-_INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
+_INLINE_CODE_RE = re.compile(r"``(?:(?!``)[^\n])+``|`[^`\n]+`")
 _EM_DASH_RE = re.compile(r"—|\s--\s")
 _FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 _INLINE_IGNORE_RE = re.compile(
@@ -195,12 +195,14 @@ def analyze_text(
     for line_no, line in enumerate(raw_prose.splitlines(), start=1):
         if _INLINE_IGNORE_RE.search(line):
             suppressed_lines.add(line_no)
-            prose_lines.append(_INLINE_IGNORE_RE.sub("", line))
+            prose_lines.append("")
         else:
             prose_lines.append(line)
 
-    prose = "\n".join(prose_lines)
-    words = _WORD_RE.findall(prose)
+    non_suppressed_prose = "\n".join(
+        line for idx, line in enumerate(prose_lines, start=1) if idx not in suppressed_lines
+    )
+    words = _WORD_RE.findall(non_suppressed_prose)
     word_count = len(words)
 
     findings: list[SlopFinding] = []
@@ -226,9 +228,6 @@ def analyze_text(
                 )
                 penalty += weight
 
-    non_suppressed_prose = "\n".join(
-        line for idx, line in enumerate(prose_lines, start=1) if idx not in suppressed_lines
-    )
     em_dash_count = len(_EM_DASH_RE.findall(non_suppressed_prose))
     em_dash_rate = round((em_dash_count / word_count) * 100, 2) if word_count > 0 else 0.0
     if "em_dash_overuse" not in ignored_rules and word_count >= 60 and em_dash_rate > 1.8:
@@ -242,7 +241,7 @@ def analyze_text(
             )
         )
 
-    sent_lengths = _sentence_lengths(prose)
+    sent_lengths = _sentence_lengths(non_suppressed_prose)
     cv: float | None = None
     if len(sent_lengths) >= 5:
         mean_len = statistics.mean(sent_lengths)
