@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = (
     Path(__file__).resolve().parent.parent
@@ -234,6 +235,27 @@ class TestSlopChecker(unittest.TestCase):
         report = sc.analyze_text(text)
         self.assertEqual(report.findings, ())
         self.assertEqual(report.grade, sc.ClarityGrade.CLEAN)
+
+    def test_unpunctuated_dramatic_negation_and_stdin_non_utf8(self) -> None:
+        text = "It's not just speed but reliability that matters here.\n"
+        report = sc.analyze_text(text)
+        self.assertIn("dramatic_negation", {f.category for f in report.findings})
+
+        raw_stdin = io.TextIOWrapper(
+            io.BytesIO(b"\xef\xbb\xbfRelease notes \xff\xfe ready for review.\n"),
+            encoding="utf-8",
+        )
+        buf = io.StringIO()
+        with mock.patch.object(sys, "stdin", raw_stdin), redirect_stdout(buf):
+            rc = sc.main(["-", "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(buf.getvalue())["grade"], "clean")
+
+        mock_buf = io.StringIO()
+        with mock.patch.object(sys, "stdin", io.StringIO("Clean summary.\n")), redirect_stdout(mock_buf):
+            rc2 = sc.main(["-", "--json"])
+        self.assertEqual(rc2, 0)
+        self.assertEqual(json.loads(mock_buf.getvalue())["grade"], "clean")
 
 
 if __name__ == "__main__":

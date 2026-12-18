@@ -76,7 +76,7 @@ _ADDED_LINE_RULES: tuple[tuple[Severity, str, re.Pattern[str], str], ...] = (
         Severity.BLOCKER,
         "possible_secret",
         re.compile(
-            r"(?:AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)"
+            r"(?:AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)"
         ),
         "Possible hardcoded secret or private key added in diff.",
     ),
@@ -467,9 +467,20 @@ def _non_negative_int(raw: str) -> int:
     return value
 
 
+def _read_stdin_text() -> str:
+    buffer = getattr(sys.stdin, "buffer", None)
+    if buffer is not None:
+        return buffer.read().decode("utf-8-sig", errors="replace")
+    return sys.stdin.read()
+
+
 def _read_input(source: str) -> tuple[str | None, int]:
     if source == "-":
-        return sys.stdin.read(), 0
+        try:
+            return _read_stdin_text(), 0
+        except OSError as exc:
+            print(f"Error: could not read stdin: {exc}", file=sys.stderr)
+            return None, 2
     path = Path(source)
     if not path.is_file():
         print(f"Error: file not found: {path}", file=sys.stderr)

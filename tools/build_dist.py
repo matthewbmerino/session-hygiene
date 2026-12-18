@@ -330,6 +330,28 @@ def validate_antigravity_plugin(plugin_dir: Path) -> ValidationResult:
             elif not logo_path.is_file():
                 errors.append(f"Referenced logo does not exist: {logo}")
 
+    author = manifest.get("author")
+    if author is not None:
+        if isinstance(author, str):
+            if not author.strip():
+                errors.append("plugin.json 'author' string must be non-empty.")
+        elif isinstance(author, dict):
+            unknown_author_keys = set(author.keys()) - {"name", "url"}
+            if unknown_author_keys:
+                errors.append(
+                    f"Unknown fields in plugin.json 'author': {sorted(unknown_author_keys)}"
+                )
+            author_name = author.get("name")
+            if not isinstance(author_name, str) or not author_name.strip():
+                errors.append("plugin.json 'author.name' must be a non-empty string.")
+            author_url = author.get("url")
+            if author_url is not None and (
+                not isinstance(author_url, str) or not author_url.startswith("https://")
+            ):
+                errors.append("plugin.json 'author.url' must be an https:// URL string.")
+        else:
+            errors.append("plugin.json 'author' must be a string or object with 'name'.")
+
     prompts = manifest.get("suggestedPrompts")
     if prompts is not None:
         if (
@@ -359,9 +381,12 @@ def scan_for_leaks(repo_root: Path) -> ValidationResult:
             continue
         if file_path.name in _LEAK_SCAN_SKIP_FILES:
             continue
-        if file_path.suffix.lower() not in text_extensions:
+        if file_path.suffix and file_path.suffix.lower() not in text_extensions:
             continue
-        content = file_path.read_text(encoding="utf-8", errors="ignore")
+        raw_bytes = file_path.read_bytes()
+        if b"\x00" in raw_bytes:
+            continue
+        content = raw_bytes.decode("utf-8", errors="ignore")
         for line_no, line in enumerate(content.splitlines(), start=1):
             for label, pattern in _LEAK_PATTERNS:
                 if pattern.search(line):

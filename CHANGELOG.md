@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.2.0] - 2026-12-18
+
+### Added
+- **First-class OpenAI Codex CLI & ChatGPT support:** added `codex` and `chatgpt` to `session_audit.py` (`--platform codex|chatgpt`), updated `platform-commands.md`, `handoff-templates.md`, all `SKILL.md` compatibility fields, and `README.md`, and added `--target codex` (`-Target codex`) + `CODEX_HOME` override to `install.sh` and `install.ps1`.
+- **Windows CI verification (`verify-windows`):** added a `windows-latest` GitHub Actions job executing the full Python test suite and end-to-end `install.ps1` scenarios (`-Target hermes|codex|antigravity-plugin|project`, `-Skills`, `-Dest`, `-DryRun`, and error guards).
+- **Determinism & schema checks:** added double-build `SHA256SUMS.txt` byte-determinism verification in both unit tests and CI, `plugin.json` `author` schema validation, and extension-less file scanning in `scan_for_leaks`.
+
+### Changed
+- **Supply-chain hardening:** pinned GitHub Actions in `ci.yml` and `release.yml` to verified commit SHAs.
+
+### Fixed
+- **Stdin UTF-8/BOM parity:** unified `sys.stdin.buffer` `utf-8-sig` + `errors="replace"` decoding across `slop_check.py` and `diff_hygiene.py` (matching `session_audit.py`).
+- **Modern API key detection (`diff_hygiene.py`):** expanded `possible_secret` to detect hyphenated `sk-ant-*` and `sk-proj-*` keys.
+- **Unpunctuated negation detection (`slop_check.py`):** updated `dramatic_negation` to catch unpunctuated *"it's not just X but Y"* phrases.
+
 ## [1.1.1] - 2026-12-18
 
 ### Fixed

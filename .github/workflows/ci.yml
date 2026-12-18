@@ -17,10 +17,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -30,10 +30,13 @@ jobs:
       - name: Validate skills, plugin manifest, and privacy gate
         run: python3 tools/build_dist.py --check-only
 
-      - name: Build distribution archives and verify checksums
+      - name: Build deterministic archives and verify checksums
         run: |
-          python3 tools/build_dist.py
+          python3 tools/build_dist.py --dist dist
+          python3 tools/build_dist.py --dist dist-verify
+          diff -u dist/SHA256SUMS.txt dist-verify/SHA256SUMS.txt
           (cd dist && sha256sum -c SHA256SUMS.txt)
+          rm -rf dist-verify
 
       - name: Verify shell installer (dry-run and isolated temp install)
         run: |
@@ -53,3 +56,81 @@ jobs:
           ./install.sh --target project --project-dir "$tmp_dir/proj"
           test -f "$tmp_dir/proj/.agents/skills/session-hygiene/SKILL.md"
           test -x "$tmp_dir/proj/.agents/skills/session-hygiene/scripts/session_audit.py"
+
+  verify-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Run Python unit test suite on Windows
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -v
+          python tools/build_dist.py --check-only
+
+      - name: Verify install.ps1 end-to-end on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tmp = Join-Path $env:RUNNER_TEMP "sh-ps1-test"
+          if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+
+          try {
+            # 1. Dry-run should not create target directory
+            $dryDest = Join-Path $tmp "dry-skills"
+            pwsh -NoProfile -File .\install.ps1 -Target hermes -Dest $dryDest -DryRun
+            if ($LASTEXITCODE -ne 0) { throw "DryRun failed with $LASTEXITCODE" }
+            if (Test-Path $dryDest) { throw "DryRun unexpectedly created $dryDest" }
+
+            # 2. Env var overrides (HERMES_HOME, CODEX_HOME, ANTIGRAVITY_CONFIG_DIR)
+            $env:HERMES_HOME = Join-Path $tmp "hermes"
+            pwsh -NoProfile -File .\install.ps1 -Target hermes
+            if ($LASTEXITCODE -ne 0) { throw "hermes install failed" }
+            foreach ($s in @('session-hygiene', 'clear-writing', 'clean-engineering')) {
+              if (-not (Test-Path (Join-Path $env:HERMES_HOME "skills\$s\SKILL.md"))) {
+                throw "Missing installed hermes skill: $s"
+              }
+            }
+
+            $env:CODEX_HOME = Join-Path $tmp "codex"
+            pwsh -NoProfile -File .\install.ps1 -Target codex -Skills session-hygiene,clear-writing
+            if ($LASTEXITCODE -ne 0) { throw "codex selective install failed" }
+            if (-not (Test-Path (Join-Path $env:CODEX_HOME "skills\session-hygiene\SKILL.md"))) { throw "Missing codex session-hygiene" }
+            if (Test-Path (Join-Path $env:CODEX_HOME "skills\clean-engineering")) { throw "clean-engineering should not be installed" }
+
+            $env:ANTIGRAVITY_CONFIG_DIR = Join-Path $tmp "ag"
+            pwsh -NoProfile -File .\install.ps1 -Target antigravity-plugin
+            if ($LASTEXITCODE -ne 0) { throw "antigravity-plugin install failed" }
+            if (-not (Test-Path (Join-Path $env:ANTIGRAVITY_CONFIG_DIR "plugins\session-hygiene\plugin.json"))) {
+              throw "Missing antigravity plugin.json"
+            }
+
+            # 3. Project target + negative error guards
+            $proj = Join-Path $tmp "proj"
+            New-Item -ItemType Directory -Force -Path $proj | Out-Null
+            pwsh -NoProfile -File .\install.ps1 -Target project -ProjectDir $proj
+            if ($LASTEXITCODE -ne 0) { throw "project install failed" }
+            if (-not (Test-Path (Join-Path $proj ".agents\skills\session-hygiene\SKILL.md"))) {
+              throw "Missing project skill"
+            }
+
+            $missingProj = Join-Path $tmp "does-not-exist"
+            $ErrorActionPreference = 'Continue'
+            pwsh -NoProfile -File .\install.ps1 -Target project -ProjectDir $missingProj 2>$null
+            if ($LASTEXITCODE -eq 0) { throw "Expected failure for missing -ProjectDir" }
+
+            pwsh -NoProfile -File .\install.ps1 -Target hermes -Skills SESSION-HYGIENE 2>$null
+            if ($LASTEXITCODE -eq 0) { throw "Expected case-sensitive rejection for uppercase -Skills" }
+          } finally {
+            Remove-Item Env:HERMES_HOME -ErrorAction SilentlyContinue
+            Remove-Item Env:CODEX_HOME -ErrorAction SilentlyContinue
+            Remove-Item Env:ANTIGRAVITY_CONFIG_DIR -ErrorAction SilentlyContinue
+            if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+          }

@@ -71,7 +71,7 @@ _RULE_SPECS: tuple[tuple[str, re.Pattern[str], str, int], ...] = (
     (
         "dramatic_negation",
         re.compile(
-            r"\b(?:is\s+not|isn'?t|are\s+not|aren'?t|it'?s\s+not|that'?s\s+not)\s+(?:just|merely|only)\s+[^.!?\n]{2,60}(?:—|--|;|,)\s*(?:it'?s|they'?re|but)\b",
+            r"\b(?:is\s+not|isn'?t|are\s+not|aren'?t|it'?s\s+not|that'?s\s+not)\s+(?:just|merely|only)\s+[^.!?\n]{2,60}?(?:(?:—|--|;|,)\s*(?:it'?s|they'?re|but)|\s+but(?:\s+also)?)\b",
             re.IGNORECASE,
         ),
         "State what it actually is in one direct sentence instead of a 'not just X, it's Y' contrast.",
@@ -292,9 +292,20 @@ def format_report(report: SlopReport) -> str:
     return "\n".join(lines)
 
 
+def _read_stdin_text() -> str:
+    buffer = getattr(sys.stdin, "buffer", None)
+    if buffer is not None:
+        return buffer.read().decode("utf-8-sig", errors="replace")
+    return sys.stdin.read()
+
+
 def _read_input(source: str) -> tuple[str | None, int]:
     if source == "-":
-        return sys.stdin.read(), 0
+        try:
+            return _read_stdin_text(), 0
+        except OSError as exc:
+            print(f"Error: could not read stdin: {exc}", file=sys.stderr)
+            return None, 2
     path = Path(source)
     if not path.is_file():
         print(f"Error: file not found: {path}", file=sys.stderr)

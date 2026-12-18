@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = (
     Path(__file__).resolve().parent.parent
@@ -291,6 +292,43 @@ class TestDiffHygiene(unittest.TestCase):
             [f.category for f in report.findings],
             ["silent_exception_swallow"],
         )
+
+    def test_detects_hyphenated_sk_keys_and_handles_non_utf8_stdin(self) -> None:
+        fake_ant = "sk-ant-" + "api03-abcdefghijklmnopqrstuv"
+        fake_proj = "sk-proj-" + "1234567890abcdefghijklmno"
+        diff = (
+            "--- a/config.py\n"
+            "+++ b/config.py\n"
+            "@@ -1,0 +1,2 @@\n"
+            f"+ANTHROPIC_KEY = '{fake_ant}'\n"
+            f"+OPENAI_KEY = '{fake_proj}'\n"
+        )
+        report = dh.analyze_diff(diff)
+        self.assertFalse(report.passed)
+        secrets = [f for f in report.findings if f.category == "possible_secret"]
+        self.assertEqual(len(secrets), 2)
+
+        raw_stdin = io.TextIOWrapper(
+            io.BytesIO(
+                b"\xef\xbb\xbf--- a/notes.txt\n+++ b/notes.txt\n@@ -1,0 +1,1 @@\n+hi \xff\xfe\n"
+            ),
+            encoding="utf-8",
+        )
+        buf = io.StringIO()
+        with mock.patch.object(sys, "stdin", raw_stdin), redirect_stdout(buf):
+            rc = dh.main(["-", "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(buf.getvalue())["lines_added"], 1)
+
+        mock_buf = io.StringIO()
+        with mock.patch.object(
+            sys,
+            "stdin",
+            io.StringIO("--- a/a.py\n+++ b/a.py\n@@ -1,0 +1,1 @@\n+x = 1\n"),
+        ), redirect_stdout(mock_buf):
+            rc2 = dh.main(["-", "--json"])
+        self.assertEqual(rc2, 0)
+        self.assertTrue(json.loads(mock_buf.getvalue())["passed"])
 
 
 if __name__ == "__main__":

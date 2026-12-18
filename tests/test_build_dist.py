@@ -78,11 +78,35 @@ class TestSkillValidation(unittest.TestCase):
             self.assertFalse(res.ok)
             self.assertIn("Unknown top-level fields", " ".join(res.errors))
 
-    def test_privacy_gate_catches_local_paths_and_private_ips(self) -> None:
+    def test_validates_antigravity_plugin_author_schema(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            plugin_dir = Path(tmp)
+            (plugin_dir / "plugin.json").write_text(
+                json.dumps(
+                    {
+                        "name": "valid-plugin",
+                        "description": "Valid description.",
+                        "author": {"name": "", "url": "http://insecure.example.com", "extra": 1},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            res = bd.validate_antigravity_plugin(plugin_dir)
+            self.assertFalse(res.ok)
+            joined = " ".join(res.errors)
+            self.assertIn("author.name", joined)
+            self.assertIn("author.url", joined)
+            self.assertIn("Unknown fields in plugin.json 'author'", joined)
+
+    def test_privacy_gate_catches_local_paths_private_ips_and_extensionless_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "notes.md").write_text(
                 "Do not leak /Users/alice/secret or 192.168.0.1 or 100.64.0.1.\n",
+                encoding="utf-8",
+            )
+            (root / "LICENSE").write_text(
+                "Contact owner@private-domain.org for details.\n",
                 encoding="utf-8",
             )
             res = bd.scan_for_leaks(root)
@@ -91,6 +115,7 @@ class TestSkillValidation(unittest.TestCase):
             self.assertIn("local_unix_user_path", joined)
             self.assertIn("private_lan_ip", joined)
             self.assertIn("tailscale_cgnat_ip", joined)
+            self.assertIn("LICENSE:1", joined)
 
 
 class TestDistributionBuild(unittest.TestCase):
@@ -117,6 +142,17 @@ class TestDistributionBuild(unittest.TestCase):
 
             checksums = Path(outputs["checksums"]).read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(checksums), 4)
+
+    def test_builds_are_byte_deterministic_across_runs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dist_a = Path(tmp) / "dist-a"
+            dist_b = Path(tmp) / "dist-b"
+            out_a = bd.build_distributions(REPO_ROOT, dist_a)
+            out_b = bd.build_distributions(REPO_ROOT, dist_b)
+            self.assertEqual(
+                Path(out_a["checksums"]).read_text(encoding="utf-8"),
+                Path(out_b["checksums"]).read_text(encoding="utf-8"),
+            )
 
 
 if __name__ == "__main__":
