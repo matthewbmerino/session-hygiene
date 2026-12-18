@@ -11,10 +11,10 @@ license: MIT
 compatibility: >-
   Works in any coding or agent environment with zero dependencies (Hermes Agent,
   Antigravity, Claude Code, Claude, and any agentskills.io-compatible tool).
-  Optional Python 3.9+ diff hygiene script included for CLI environments.
+  Optional Python 3.10+ diff hygiene script included for CLI environments.
 metadata:
   author: matthewbmerino
-  version: "1.0.0"
+  version: "1.1.0"
   category: engineering
 ---
 

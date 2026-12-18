@@ -12,10 +12,10 @@ license: MIT
 compatibility: >-
   Works in any chat or agent environment with zero dependencies (Hermes Agent,
   Antigravity, Claude, Claude Code, and any agentskills.io-compatible tool).
-  Optional Python 3.9+ draft checker included for CLI environments.
+  Optional Python 3.10+ draft checker included for CLI environments.
 metadata:
   author: matthewbmerino
-  version: "1.0.0"
+  version: "1.1.0"
   category: writing
 ---
 
@@ -26,8 +26,8 @@ Write like a sharp, respectful colleague—never like a template or a brochure. 
 ## Core Principles
 
 1. **Match length to the weight of the ask.** A one-line question gets a one-line answer. A finished deliverable gets a crisp report of what changed and what is next—never a replay of your thought process.
-2. **Zero filler, zero throat-clearing.** Skip openers like *"Great question!"*, *"Certainly!"*, *"In today's fast-paced landscape"*, and skip closing fluff like *"I hope this helps! Let me know if you need anything else!"*.
-3. **Plain claims over inflated adjectives.** Replace hype (*pivotal, transformative, seamless, robust, game-changer*) with concrete specifics (numbers, dates, owner, outcome).
+2. **Zero filler, zero throat-clearing.** Skip openers like *"Great question!"*, *"Certainly!"*, *"In today's fast-paced landscape"*, and skip closing fluff like *"I hope this helps! Let me know if you need anything else!"*. <!-- slop-check: ignore -->
+3. **Plain claims over inflated adjectives.** Replace hype (*pivotal, transformative, seamless, robust, game-changer*) with concrete specifics (numbers, dates, owner, outcome). <!-- slop-check: ignore -->
 4. **Verify before asserting.** Never invent figures, quotes, or dates. If a detail is missing from the source material, mark it clearly as `[verify]` or state plainly what is missing and stop.
 5. **Respect rhythm and human voice.** Avoid robotic uniformity where every sentence has the exact same length and structure. Vary short punchy sentences with medium explanatory ones.
 

@@ -5,19 +5,22 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -27,12 +30,25 @@ jobs:
       - name: Validate skills, plugin manifest, and privacy gate
         run: python3 tools/build_dist.py --check-only
 
-      - name: Build distribution archives
-        run: python3 tools/build_dist.py
+      - name: Build distribution archives and verify checksums
+        run: |
+          python3 tools/build_dist.py
+          (cd dist && sha256sum -c SHA256SUMS.txt)
 
-      - name: Verify shell installer dry-run
+      - name: Verify shell installer (dry-run and isolated temp install)
         run: |
           ./install.sh --target claude-code --dry-run
           ./install.sh --target hermes --skills session-hygiene,clear-writing --dry-run
+          ./install.sh --target antigravity --dry-run
           ./install.sh --target antigravity-plugin --dry-run
           ./install.sh --target project --dry-run
+
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          HOME="$tmp_dir" ./install.sh --target antigravity-plugin
+          test -f "$tmp_dir/.gemini/config/plugins/session-hygiene/plugin.json"
+          test -f "$tmp_dir/.gemini/config/plugins/session-hygiene/skills/session-hygiene/SKILL.md"
+          mkdir -p "$tmp_dir/proj"
+          ./install.sh --target project --project-dir "$tmp_dir/proj"
+          test -f "$tmp_dir/proj/.agents/skills/session-hygiene/SKILL.md"
+          test -x "$tmp_dir/proj/.agents/skills/session-hygiene/scripts/session_audit.py"
