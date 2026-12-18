@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Session Hygiene Logo">
+  <!-- Rounded badge with ~10% outer margin and high contrast on both light and dark themes -->
+  <rect x="14" y="14" width="100" height="100" rx="24" fill="#1E293B" stroke="#38BDF8" stroke-width="4"/>
+  <!-- Clean desk surface -->
+  <rect x="30" y="76" width="68" height="8" rx="4" fill="#F8FAFC"/>
+  <!-- Tidy briefcase / stacked note card on desk -->
+  <rect x="38" y="48" width="38" height="24" rx="5" fill="#38BDF8"/>
+  <rect x="46" y="55" width="22" height="3.5" rx="1.75" fill="#0F172A"/>
+  <rect x="46" y="62" width="15" height="3.5" rx="1.75" fill="#0F172A"/>
+  <!-- Freshness sparkle -->
+  <path d="M88 34 L91 43 L100 46 L91 49 L88 58 L85 49 L76 46 L85 43 Z" fill="#34D399"/>
+  <!-- Status green dot on desk -->
+  <circle cx="88" cy="67" r="5" fill="#34D399"/>
+</svg>

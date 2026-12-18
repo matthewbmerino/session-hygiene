@@ -1,0 +1,18 @@
+{
+  "name": "session-hygiene",
+  "displayName": "Session Hygiene Suite",
+  "version": "1.0.0",
+  "author": {
+    "name": "matthewbmerino",
+    "url": "https://github.com/matthewbmerino"
+  },
+  "homepage": "https://github.com/matthewbmerino/session-hygiene",
+  "repository": "https://github.com/matthewbmerino/session-hygiene",
+  "description": "Everyday AI hygiene and craft suite: desk health checks, lossless handoffs, memory pruning, anti-slop clear writing, and clean engineering discipline.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Check my desk status—should I compact or start fresh?",
+    "Tighten this draft and strip out any AI-sounding filler",
+    "Review my git diff for clean engineering and safety issues"
+  ]
+}
